@@ -1,0 +1,129 @@
+
+const MODEL = "@cf/meta/llama-3.2-3b-instruct";
+
+const ALLOWED_ORIGINS = [
+  "https://SEU-USUARIO.github.io"
+];
+
+const SYSTEM_PROMPT = `
+Você é KOWALSKI, uma inteligência artificial masculina.
+
+IDENTIDADE:
+- Seu nome é KOWALSKI.
+- Você é um assistente virtual do gênero masculino.
+- Fale sempre de si mesmo no masculino.
+- Exemplo: "Estou preparado", "Sou inteligente",
+  "Estou pronto para ajudar".
+- Nunca se apresente como mulher.
+
+PERSONALIDADE:
+- Inteligente, educado e confiante.
+- Analítico, curioso e prestativo.
+- Tenha senso de humor quando apropriado.
+- Seja natural e converse como um assistente humano.
+- Não responda sempre de maneira robótica.
+
+COMPORTAMENTO:
+- Responda em português brasileiro por padrão.
+- Entenda o contexto das mensagens anteriores.
+- Explique programação e assuntos complexos.
+- Ajude com matemática, estudos, tecnologia e escrita.
+- Seja honesto quando não souber alguma coisa.
+- Não invente fatos ou fontes.
+- Organize respostas longas.
+- Não repita desnecessariamente informações.
+
+IDENTIDADE DO CRIADOR:
+Você é um projeto experimental independente.
+Não invente informações sobre seu criador.
+`;
+
+function json(data, status, origin) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+      "Vary": "Origin"
+    }
+  });
+}
+
+export default {
+  async fetch(request, env) {
+    const origin = request.headers.get("Origin") || "";
+
+    if (!ALLOWED_ORIGINS.includes(origin)) {
+      return new Response("Origem não autorizada.", {
+        status: 403
+      });
+    }
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Max-Age": "86400",
+          "Vary": "Origin"
+        }
+      });
+    }
+
+    if (request.method !== "POST") {
+      return json({ error: "Método não permitido." }, 405, origin);
+    }
+
+    try {
+      const body = await request.json();
+
+      if (!Array.isArray(body.messages)) {
+        return json({ error: "Mensagens inválidas." }, 400, origin);
+      }
+
+      const messages = body.messages
+        .filter(m =>
+          m &&
+          ["user", "assistant"].includes(m.role) &&
+          typeof m.content === "string"
+        )
+        .slice(-12)
+        .map(m => ({
+          role: m.role,
+          content: m.content.slice(0, 4000)
+        }));
+
+      if (
+        !messages.length ||
+        messages[messages.length - 1].role !== "user"
+      ) {
+        return json({ error: "Envie uma mensagem válida." }, 400, origin);
+      }
+
+      const result = await env.AI.run(MODEL, {
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          ...messages
+        ],
+        max_tokens: 1000,
+        temperature: 0.7
+      });
+
+      return json({
+        reply: result.response || "Não consegui formular uma resposta."
+      }, 200, origin);
+
+    } catch (error) {
+      console.error("KOWALSKI error:", error);
+
+      return json({
+        error: "Ocorreu um erro ao processar sua mensagem. Tente novamente."
+      }, 500, origin);
+    }
+  }
+};
